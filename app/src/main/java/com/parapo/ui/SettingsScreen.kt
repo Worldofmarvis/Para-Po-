@@ -4,6 +4,15 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -69,7 +79,7 @@ import kotlin.math.roundToInt
 /**
  * S9 Settings (FR-16, FR-17, Build Guide 6.3 & 6.6).
  * Persists tunable alert distance, safety margin (default 500 m), escalation delays,
- * battery exemption shortcut to S10, optional Emergency SMS, and Change PIN.
+ * battery exemption shortcut to S10, optional Emergency SMS, and Change password.
  */
 @Composable
 fun SettingsScreen(onOpenPermissions: () -> Unit) {
@@ -91,8 +101,9 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
 
     var showSmsDialog by remember { mutableStateOf(false) }
     var smsInput by remember(settings.smsNumber) { mutableStateOf(settings.smsNumber.orEmpty()) }
+    var showChangePassword by remember { mutableStateOf(false) }
     var showChangePin by remember { mutableStateOf(false) }
-    var pinFeedback by remember { mutableStateOf<String?>(null) }
+    var passwordFeedback by remember { mutableStateOf<String?>(null) }
 
     val smsPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -132,7 +143,7 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (pinFeedback != null) {
+            if (passwordFeedback != null) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = SuccessGreen.copy(alpha = 0.14f),
@@ -143,13 +154,13 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = pinFeedback!!,
+                            text = passwordFeedback!!,
                             color = InkNavy,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(onClick = { pinFeedback = null }) {
+                        TextButton(onClick = { passwordFeedback = null }) {
                             Text("OK", color = ActionBlue, fontWeight = FontWeight.Bold)
                         }
                     }
@@ -170,14 +181,14 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                         color = ActionBlue
                     )
                 }
-                Slider(
+                CircleSlider(
                     value = settings.alertDistanceM.toFloat(),
                     onValueChange = { v ->
                         val snapped = (v / 250f).roundToInt() * 250
                         SettingsStore.update(appContext) { it.copy(alertDistanceM = snapped) }
                     },
                     valueRange = 1000f..5000f,
-                    colors = SliderDefaults.colors(thumbColor = ActionBlue, activeTrackColor = ActionBlue)
+                    steps = 15
                 )
                 Text(
                     text = "Maximum distance before your stop to trigger vibration (vibration is always on).",
@@ -200,14 +211,14 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                         color = ActionBlue
                     )
                 }
-                Slider(
+                CircleSlider(
                     value = settings.safetyMarginM.toFloat(),
                     onValueChange = { v ->
                         val snapped = (v / 100f).roundToInt() * 100
                         SettingsStore.update(appContext) { it.copy(safetyMarginM = snapped) }
                     },
                     valueRange = 200f..1000f,
-                    colors = SliderDefaults.colors(thumbColor = ActionBlue, activeTrackColor = ActionBlue)
+                    steps = 7
                 )
                 Text(
                     text = "Extra distance added when GPS is lost and cell/dead reckoning is active.",
@@ -227,13 +238,13 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                     }
                 )
                 if (settings.soundEnabled) {
-                    Slider(
+                    CircleSlider(
                         value = settings.soundAfterS.toFloat(),
                         onValueChange = { v ->
                             SettingsStore.update(appContext) { it.copy(soundAfterS = v.roundToInt()) }
                         },
                         valueRange = 5f..30f,
-                        colors = SliderDefaults.colors(thumbColor = ActionBlue, activeTrackColor = ActionBlue)
+                        steps = 24
                     )
                 } else {
                     Text(
@@ -256,13 +267,13 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                     }
                 )
                 if (settings.fullScreenEnabled) {
-                    Slider(
+                    CircleSlider(
                         value = settings.fullScreenAfterS.toFloat(),
                         onValueChange = { v ->
                             SettingsStore.update(appContext) { it.copy(fullScreenAfterS = v.roundToInt()) }
                         },
                         valueRange = 10f..60f,
-                        colors = SliderDefaults.colors(thumbColor = ActionBlue, activeTrackColor = ActionBlue)
+                        steps = 49
                     )
                 } else {
                     Text(
@@ -343,6 +354,23 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                 }
             }
 
+            // Change password
+            SettingsCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showChangePassword = true }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Change password", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = InkNavy)
+                        Text("Update the password you use to log in on this phone.", fontSize = 13.sp, color = MetaNavy)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MetaNavy)
+                }
+            }
+
             // Change PIN
             SettingsCard {
                 Row(
@@ -354,7 +382,7 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Change PIN", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = InkNavy)
-                        Text("Update your 4-digit local login PIN.", fontSize = 13.sp, color = MetaNavy)
+                        Text("Update the 4-digit PIN that unlocks Para Po!", fontSize = 13.sp, color = MetaNavy)
                     }
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MetaNavy)
                 }
@@ -411,10 +439,29 @@ fun SettingsScreen(onOpenPermissions: () -> Unit) {
                         AuthGate.changePin(appContext, currentPin, newPin)
                     }
                     if (ok) {
-                        pinFeedback = "PIN updated successfully."
+                        passwordFeedback = "PIN updated successfully."
                         showChangePin = false
                     } else {
                         onError("Current PIN is incorrect.")
+                    }
+                }
+            }
+        )
+    }
+
+    if (showChangePassword) {
+        ChangePasswordDialog(
+            onDismiss = { showChangePassword = false },
+            onSubmit = { currentPassword, newPassword, onError ->
+                scope.launch {
+                    val ok = withContext(Dispatchers.Default) {
+                        AuthGate.changePassword(appContext, currentPassword, newPassword)
+                    }
+                    if (ok) {
+                        passwordFeedback = "Password updated successfully."
+                        showChangePassword = false
+                    } else {
+                        onError("Current password is incorrect.")
                     }
                 }
             }
@@ -460,6 +507,72 @@ private fun ToggleRow(
 }
 
 @Composable
+private fun ChangePasswordDialog(
+    onDismiss: () -> Unit,
+    onSubmit: (currentPassword: String, newPassword: String, onError: (String) -> Unit) -> Unit
+) {
+    var currentPassword by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Change password") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = currentPassword,
+                    onValueChange = { if (it.length <= AuthGate.PASSWORD_MAX) currentPassword = it },
+                    label = { Text("Current password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                )
+                OutlinedTextField(
+                    value = newPassword,
+                    onValueChange = { if (it.length <= AuthGate.PASSWORD_MAX) newPassword = it },
+                    label = { Text("New password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                )
+                OutlinedTextField(
+                    value = confirmPassword,
+                    onValueChange = { if (it.length <= AuthGate.PASSWORD_MAX) confirmPassword = it },
+                    label = { Text("Confirm new password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                )
+                if (error != null) {
+                    Text(error!!, color = AlertOrange, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val problem = AuthGate.passwordError(newPassword)
+                        ?: if (newPassword != confirmPassword) "New passwords don't match." else null
+                    if (currentPassword.isEmpty()) {
+                        error = "Enter your current password."
+                    } else if (problem != null) {
+                        error = problem
+                    } else {
+                        error = null
+                        onSubmit(currentPassword, newPassword) { error = it }
+                    }
+                }
+            ) { Text("Update") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
 private fun ChangePinDialog(
     onDismiss: () -> Unit,
     onSubmit: (currentPin: String, newPin: String, onError: (String) -> Unit) -> Unit
@@ -475,7 +588,7 @@ private fun ChangePinDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = currentPin,
-                    onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) currentPin = it },
+                    onValueChange = { if (it.length <= AuthGate.PIN_LENGTH && it.all(Char::isDigit)) currentPin = it },
                     label = { Text("Current 4-digit PIN") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
@@ -483,7 +596,7 @@ private fun ChangePinDialog(
                 )
                 OutlinedTextField(
                     value = newPin,
-                    onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) newPin = it },
+                    onValueChange = { if (it.length <= AuthGate.PIN_LENGTH && it.all(Char::isDigit)) newPin = it },
                     label = { Text("New 4-digit PIN") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
@@ -497,8 +610,8 @@ private fun ChangePinDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (currentPin.length != 4 || newPin.length != 4) {
-                        error = "Both PINs must be 4 digits."
+                    if (AuthGate.pinError(currentPin) != null || AuthGate.pinError(newPin) != null) {
+                        error = "Both PINs must be ${AuthGate.PIN_LENGTH} digits."
                     } else {
                         error = null
                         onSubmit(currentPin, newPin) { error = it }
@@ -508,6 +621,61 @@ private fun ChangePinDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+
+/**
+ * Settings slider: round thumb (white ring + blue core, soft shadow) on a slim rounded track.
+ * The track is drawn here so there is no gap around the thumb (the newer Material 3 default
+ * leaves one) and no stop-indicator dots. [steps] makes it snap cleanly between values.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CircleSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int = 0,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val thumbSize = 28.dp
+    val trackHeight = 8.dp
+    val activeColor = ActionBlue
+    val inactiveColor = Color(0xFFD9EAFB)
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = valueRange,
+        steps = steps,
+        modifier = modifier,
+        interactionSource = interactionSource,
+        colors = SliderDefaults.colors(thumbColor = ActionBlue, activeTrackColor = ActionBlue),
+        thumb = {
+            Box(
+                Modifier
+                    .size(thumbSize)
+                    .shadow(4.dp, CircleShape)
+                    .background(Color.White, CircleShape)
+                    .padding(6.dp)
+                    .background(ActionBlue, CircleShape)
+            )
+        },
+        track = { state ->
+            val span = state.valueRange.endInclusive - state.valueRange.start
+            val fraction = if (span <= 0f) 0f else ((state.value - state.valueRange.start) / span).coerceIn(0f, 1f)
+            Canvas(Modifier.fillMaxWidth().height(thumbSize)) {
+                val h = trackHeight.toPx()
+                val top = (size.height - h) / 2f
+                val corner = CornerRadius(h / 2f)
+                val thumbPx = thumbSize.toPx()
+                // thumb centre travels from half a thumb in, to half a thumb short of the end
+                val cx = thumbPx / 2f + fraction * (size.width - thumbPx)
+                drawRoundRect(inactiveColor, Offset(0f, top), Size(size.width, h), corner)
+                drawRoundRect(activeColor, Offset(0f, top), Size(cx, h), corner)
+            }
         }
     )
 }

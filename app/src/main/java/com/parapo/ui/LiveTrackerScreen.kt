@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.parapo.R
 import com.parapo.location.SamplingTier
+import com.parapo.storage.SettingsStore
 import com.parapo.trip.PositionSourceKind
 import com.parapo.trip.TripController
 import com.parapo.trip.TripPhase
@@ -61,7 +62,10 @@ import com.parapo.ui.components.SuloPose
 import com.parapo.ui.theme.AlertOrange
 import com.parapo.ui.theme.DangerRed
 import com.parapo.ui.theme.DeepBlue
+import com.parapo.ui.theme.InkNavy
+import com.parapo.ui.theme.MetaNavy
 import com.parapo.ui.theme.PrimaryBlue
+import com.parapo.ui.theme.ScreenBg
 import com.parapo.ui.theme.SuccessGreen
 import com.parapo.ui.theme.SurfaceLight
 import org.osmdroid.config.Configuration
@@ -93,22 +97,35 @@ fun LiveTrackerScreen(onSetStop: () -> Unit, onCancelled: () -> Unit) {
 
 @Composable
 private fun NoTrip(onSetStop: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().statusBarsPadding().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Sulo(SuloPose.CALM, size = 140.dp)
-        Spacer(Modifier.height(16.dp))
-        Text("No trip in progress", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = DeepBlue)
-        Text(
-            "Set your stop and Sulo will watch the road for you.",
-            fontSize = 16.sp, color = MutedText, textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 6.dp)
-        )
-        Spacer(Modifier.height(20.dp))
-        Button(onClick = onSetStop, shape = RoundedCornerShape(50), modifier = Modifier.height(52.dp)) {
-            Text("Set My Stop", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    // Same look as My Trips: white header bar on the light ScreenBg.
+    Column(Modifier.fillMaxSize().background(ScreenBg)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Live", color = InkNavy, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+        }
+        Column(
+            Modifier.fillMaxSize().padding(32.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Sulo(SuloPose.CALM, size = 150.dp)
+            Spacer(Modifier.height(16.dp))
+            Text("No trip in progress", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = InkNavy)
+            Text(
+                "Set your stop and Sulo will watch the road for you.",
+                fontSize = 15.sp, color = MetaNavy, textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            Spacer(Modifier.height(20.dp))
+            Button(onClick = onSetStop, shape = RoundedCornerShape(50), modifier = Modifier.height(52.dp)) {
+                Text("Set My Stop", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
@@ -137,6 +154,14 @@ private fun TrackerBody(ui: TripUiState, onCancelled: () -> Unit) {
     val redPin = remember { pinDrawable(ctx, DangerRed.toArgb()) }
     val userDot = remember { userDotDrawable(ctx, PrimaryBlue.toArgb()) }
     val dest = remember(ui.setup) { ui.setup?.let { GeoPoint(it.destLat, it.destLon) } }
+    val alertMarkIcon = remember { alertMarkDrawable(ctx) }
+    // Same distance the trip uses: this trip's alert distance, else the saved setting.
+    val alertDistM = ui.setup?.alertDistanceM?.takeIf { it > 0 }
+        ?: SettingsStore.current(ctx.applicationContext).alertDistanceM
+    val alertMark = remember(ui.routePoints, ui.usingStraightLine, alertDistM) {
+        val scale = if (ui.usingStraightLine) SettingsStore.current(ctx.applicationContext).roadFactor else 1.0
+        alertMarkPoint(ui.routePoints, scale, alertDistM.toDouble())
+    }
 
     Box(Modifier.fillMaxSize().background(Color(0xFFE8EEF4))) {
 
@@ -171,6 +196,14 @@ private fun TrackerBody(ui: TripUiState, onCancelled: () -> Unit) {
                         outlinePaint.strokeWidth = 11f
                         outlinePaint.strokeCap = Paint.Cap.ROUND
                         outlinePaint.strokeJoin = Paint.Join.ROUND
+                    })
+                }
+                alertMark?.let { a ->
+                    map.overlays.add(Marker(map).apply {
+                        position = a
+                        icon = alertMarkIcon
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                        infoWindow = null
                     })
                 }
                 dest?.let { d ->
